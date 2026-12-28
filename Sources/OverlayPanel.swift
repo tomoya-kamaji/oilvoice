@@ -7,7 +7,7 @@ final class OverlayPanel: NSPanel {
     private var hosting: NSHostingView<OverlayView>!
     /// 入力欄の下に出したか（下に出したときは上の辺、上に出したときは下の辺を動かさずに伸ばす）
     private var anchorBelow = true
-    static let width: CGFloat = 440
+    static let width: CGFloat = 580
     private static let minHeight: CGFloat = 120
     private static let maxHeight: CGFloat = 360
     /// 中身がちょうど収まる高さ（最後に届いた値）
@@ -119,14 +119,24 @@ struct OverlayView: View {
         }
     }
 
-    private var bodyText: Text {
+    /// 聞いている間の印：くすんだ青の点が 3 つ、左から順にゆっくり明るくなる。声が大きいと少しだけ明るい
+    private func loadingDots(_ time: TimeInterval) -> Text {
+        let level = Double(controller.level)
+        var t = Text("")
+        for i in 0..<3 {
+            let wave = (sin(time * 2.6 - Double(i) * 0.9) + 1) / 2
+            let color = Color(red: 0.45, green: 0.62, blue: 0.88).opacity(0.35 + 0.35 * wave + 0.15 * level)
+            t = t + Text(Image(systemName: "circle.fill")).foregroundColor(color).font(.system(size: 8)).baselineOffset(2)
+            if i < 2 { t = t + Text(" ").font(.system(size: 7)) }
+        }
+        return t
+    }
+
+    private func bodyText(_ time: TimeInterval) -> Text {
         if case .error(let m) = controller.phase {
             return Text(m).foregroundColor(Color(red: 1.0, green: 0.72, blue: 0.35))
         }
-        // オイルの黄色。声が大きいほど明るく
-        let dot = Text(Image(systemName: "circle.fill"))
-            .foregroundColor(Color(hue: 0.13, saturation: 0.95, brightness: 0.85 + Double(controller.level) * 0.15))
-            .font(.system(size: 15))
+        let dot = loadingDots(time)
         if controller.committedText.isEmpty && controller.partialText.isEmpty {
             if case .listening = controller.phase {
                 return Text("話してください  ").foregroundColor(.white.opacity(0.5)) + dot
@@ -145,9 +155,12 @@ struct OverlayView: View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
-                    bodyText
+                    TimelineView(.periodic(from: .now, by: controller.phase == .listening ? 0.1 : 60)) { ctx in
+                        bodyText(ctx.date.timeIntervalSinceReferenceDate)
+                    }
                         .font(.system(size: 17, weight: .medium))
                         .lineSpacing(5)
+                        .shadow(color: .black.opacity(0.6), radius: 2, y: 1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 26)
@@ -179,7 +192,8 @@ struct OverlayView: View {
                 Spacer()
                 Button(action: { controller.confirm() }) {
                     ZStack {
-                        Circle().fill(Color(red: 0.86, green: 0.2, blue: 0.2)).frame(width: 22, height: 22)
+                        Circle().fill(LinearGradient(colors: [Theme.cyan, Theme.blue], startPoint: .top, endPoint: .bottom))
+                            .frame(width: 22, height: 22)
                         RoundedRectangle(cornerRadius: 2).stroke(Color.white, lineWidth: 1.6).frame(width: 9, height: 9)
                     }
                 }
@@ -193,29 +207,19 @@ struct OverlayView: View {
         }
         .frame(width: OverlayPanel.width)
         .background(
-            // 暗いすりガラス：後ろの色と形は透けて見え、後ろの文字は読めないくらいにぼかす。白い文字がどんな背景でもくっきり読める
-            ZStack {
-                FrostedGlass()
-                Color(red: 0.11, green: 0.11, blue: 0.12).opacity(0.55)
-            }
+            // 半透明の濃紺。ぼかさないので、後ろの文字が透けて見える
+            LinearGradient(colors: [Color(red: 0.05, green: 0.09, blue: 0.20), Color(red: 0.03, green: 0.05, blue: 0.11)],
+                           startPoint: .topLeading, endPoint: .bottomTrailing).opacity(0.62)
         )
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.blue.opacity(0.22), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .onPreferenceChange(HeightKey.self) { h in onResize(h + 56) }
     }
 }
 
-/// 後ろをぼかす下地（暗い見た目で固定）
-private struct FrostedGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .hudWindow
-        v.blendingMode = .behindWindow
-        v.state = .active
-        v.appearance = NSAppearance(named: .darkAqua)
-        return v
-    }
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+private enum Theme {
+    static let blue = Color(red: 0.22, green: 0.52, blue: 1.0)
+    static let cyan = Color(red: 0.40, green: 0.86, blue: 1.0)
 }
 
 private struct HeightKey: PreferenceKey {
